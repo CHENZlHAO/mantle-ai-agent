@@ -1,0 +1,33 @@
+# Web & API
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+websockets>=13.0
+python-multipart>=0.0.12
+
+# Web3
+web3>=7.0.0
+
+# Agent Framework
+langchain>=0.3.0
+langchain-openai>=0.3.0
+langgraph>=0.2.0
+
+# LLM
+openai>=1.50.0
+
+# Data & Config
+pydantic>=2.10.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.0
+
+# Database
+aiosqlite>=0.20.0
+
+# HTTP client
+httpx>=0.27.0
+aiohttp>=3.10.0
+
+# Utils
+schedule>=1.2.0
+structlog>=24.0.0
+eth-abi>=5.0.0
