@@ -18,30 +18,23 @@ import { useAgentStore } from "./hooks/useAgent";
 import { useWebSocket } from "./hooks/useWebSocket";
 import type { WalletConfig } from "./types";
 
-const SAVED_CONFIG_KEY = "mantle_agent_wallet_config_v4";
 const BACKEND_URL = "http://localhost:8000";
 
-function loadSavedConfig(): WalletConfig | null {
-  try { const r = localStorage.getItem(SAVED_CONFIG_KEY); return r ? JSON.parse(r) : null; }
-  catch { return null; }
-}
-function saveConfig(c: WalletConfig) { localStorage.setItem(SAVED_CONFIG_KEY, JSON.stringify(c)); }
 
-async function postWalletConfig(config: WalletConfig, address?: string): Promise<boolean> {
+
+async function postWalletSession(address: string, chainId: number, walletId: string): Promise<string | null> {
   try {
-    const res = await fetch(`${BACKEND_URL}/api/wallet/config`, {
+    const res = await fetch(`${BACKEND_URL}/api/wallet/session`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        private_key: config.privateKey,
-        rpc_url: config.rpcUrl,
-        chain_id: config.chainId,
-        wallet_id: config.walletId,
-        address: address || "",
-      }),
+      body: JSON.stringify({ address, chain_id: chainId, wallet_id: walletId }),
     });
-    return res.ok;
-  } catch { return false; }
+    if (res.ok) {
+      const data = await res.json();
+      return data.session_token;
+    }
+  } catch {}
+  return null;
 }
 
 async function callBackendAgent(action: "start" | "stop"): Promise<boolean> {
@@ -63,7 +56,7 @@ function AppContent() {
   const [showWalletSelector, setShowWalletSelector] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showSocial, setShowSocial] = useState(false);
-  const [walletConfig, setWalletConfig] = useState<WalletConfig | null>(() => loadSavedConfig());
+  const [walletConfig, setWalletConfig] = useState<WalletConfig | null>(null);
   const [showTutorial, setShowTutorial] = useState(false);
   const dashboardRef = useRef<HTMLDivElement>(null);
 
@@ -97,9 +90,8 @@ function AppContent() {
     walletId: string, address: string, privateKey: string, rpcUrl: string, chainId: number
   ) => {
     const c: WalletConfig = { privateKey, rpcUrl, chainId, walletId };
-    saveConfig(c);
     setWalletConfig(c);
-    postWalletConfig(c, address);
+    postWalletSession(address, chainId, walletId);
     setDemoMode(false);
     setShowWalletSelector(false);
     setHasChosen(true);
@@ -110,9 +102,8 @@ function AppContent() {
 
   const handleManualConnect = useCallback((pk: string, rpc: string, cid: number) => {
     const c: WalletConfig = { privateKey: pk, rpcUrl: rpc, chainId: cid, walletId: "manual" };
-    saveConfig(c);
     setWalletConfig(c);
-    postWalletConfig(c);
+    postWalletSession("", cid, "manual");
     setDemoMode(false);
     setShowWalletSelector(false);
     setHasChosen(true);

@@ -2,16 +2,49 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useAgentStore } from "./useAgent";
 
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:8000/ws/agent";
-const RECONNECT_DELAY = 3000;
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const RECONNECT_BASE_DELAY = 3000;
 const MAX_RECONNECT_DELAY = 30000;
+const HTTP_POLL_INTERVAL = 5000;
+
+interface WsMessage {
+  type: string;
+  seq: number;
+  payload?: unknown;
+  data?: unknown;
+  timestamp?: number;
+}
 
 export function useWebSocket() {
   const [connected, setConnected] = useState(false);
-  const [lastMessage, setLastMessage] = useState<any>(null);
+  const [lastMessage, setLastMessage] = useState<WsMessage | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reconnectDelayRef = useRef(RECONNECT_DELAY);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const reconnectDelayRef = useRef(RECONNECT_BASE_DELAY);
+  const lastSeqRef = useRef(0);
   const store = useAgentStore();
+
+  // HTTP fallback polling
+  const startHttpPolling = useCallback(() => {
+    if (pollTimerRef.current) return;
+    pollTimerRef.current = setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/status`);
+        if (res.ok) {
+          const data = await res.json();
+          store.updateAgentStatus(data);
+        }
+      } catch {}
+    }, HTTP_POLL_INTERVAL);
+  }, [store]);
+
+  const stopHttpPolling = useCallback(() => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
@@ -22,46 +55,58 @@ export function useWebSocket() {
 
       ws.onopen = () => {
         setConnected(true);
-        reconnectDelayRef.current = RECONNECT_DELAY;
+        reconnectDelayRef.current = RECONNECT_BASE_DELAY;
+        stopHttpPolling();
+
+        // Request sync for missed messages
+        if (lastSeqRef.current > 0) {
+          ws.send(JSON.stringify({
+            type: "sync_request",
+            last_seq: lastSeqRef.current,
+          }));
+        }
       };
 
       ws.onmessage = (event) => {
         try {
-          const data = JSON.parse(event.data);
-          setLastMessage(data);
+          const msg: WsMessage = JSON.parse(event.data);
 
-          switch (data.type) {
+          // Ignore older messages (seq-based dedup)
+          if (msg.seq && msg.seq <= lastSeqRef.current) return;
+          if (msg.seq) lastSeqRef.current = msg.seq;
+
+          setLastMessage(msg);
+          const payload = msg.payload ?? msg.data;
+
+          switch (msg.type) {
             case "price_update":
-              store.updatePrices(data.payload || data.data);
+              store.updatePrices(payload as any);
               break;
             case "trade":
             case "trade_executed":
-              store.addTrade(data.payload || data.data);
+              store.addTrade(payload as any);
               break;
             case "agent_status":
             case "agent_status_update":
-              store.updateAgentStatus(data.payload || data.data);
+              store.updateAgentStatus(payload as any);
               break;
             case "risk_alert":
-              store.addRiskAlert(data.payload || data.data);
+              store.addRiskAlert(payload as any);
               break;
             case "strategy_signal":
-              store.updateStrategySignal(data.payload || data.data);
+              store.updateStrategySignal(payload as any);
               break;
             case "llm_response":
-              store.addLlmResponse(data.data);
-              break;
-            default:
+              store.addLlmResponse(payload);
               break;
           }
-        } catch {
-          // non-JSON message
-        }
+        } catch {}
       };
 
       ws.onclose = () => {
         setConnected(false);
         wsRef.current = null;
+        startHttpPolling();
         scheduleReconnect();
       };
 
@@ -69,9 +114,10 @@ export function useWebSocket() {
         ws.close();
       };
     } catch {
+      startHttpPolling();
       scheduleReconnect();
     }
-  }, [store]);
+  }, [store, startHttpPolling, stopHttpPolling]);
 
   const scheduleReconnect = useCallback(() => {
     if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
@@ -93,9 +139,10 @@ export function useWebSocket() {
     connect();
     return () => {
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      stopHttpPolling();
       if (wsRef.current) wsRef.current.close();
     };
-  }, [connect]);
+  }, [connect, stopHttpPolling]);
 
   return { connected, lastMessage, sendMessage };
 }

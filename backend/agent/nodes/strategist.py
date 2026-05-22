@@ -317,7 +317,30 @@ async def strategist_node(state: AgentState) -> dict[str, Any]:
         "amount_in": int(decision.get("amount_in", 0)),
         "dex": decision.get("dex", "merchant_moe"),
         "logs": logs,
+        "broadcast_cn": broadcast_cn,
+        "broadcast_en": broadcast_en,
     }
     logs.append(f"[strategist] Decision: {signal} — {decision.get('reason', '')}")
+    # ── 5. Generate human-readable broadcast ───────────────────────
+    broadcast_cn = ""
+    broadcast_en = ""
+    try:
+        broadcast_prompt = f"""Generate a SHORT broadcast message (max 30 Chinese characters) for a crypto trading signal:
+Strategy: {signal}
+Reason: {decision.get("reason", "market analysis")}
+Format: 因[原因]，进行了[交易对][买入/卖出]
+Example: 因MACD金叉+成交量放大，Momentum策略进行了MNT/USDT买入"""
+
+        broadcast_resp = await llm.ainvoke([
+            {"role": "system", "content": "You are a trading broadcast writer. Output ONLY the broadcast text, no explanation."},
+            {"role": "user", "content": broadcast_prompt},
+        ])
+        broadcast_cn = broadcast_resp.content if isinstance(broadcast_resp.content, str) else str(broadcast_resp.content)
+        broadcast_cn = broadcast_cn.strip().strip('"').strip("'")
+        broadcast_en = f"{signal} signal: {decision.get('reason', 'market analysis')[:80]}"
+    except Exception:
+        broadcast_cn = f"AI策略信号: {signal}"
+        broadcast_en = f"AI signal: {signal}"
+    
     log.info("strategist.done", **{k: v for k, v in result.items() if k != "logs"})
     return result

@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-chat"
 
     # Blockchain
+    # SECURITY NOTE: wallet_private_key should ONLY be set via environment
+    # variable on the server. NEVER hardcode or include in .env committed to git.
     wallet_private_key: str = ""
     wallet_address: str = ""
     mantle_rpc_url: str = "https://rpc.mantle.xyz"

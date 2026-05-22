@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from backend.config import settings
+from backend.api.auth import verify_api_key
 
 logger = structlog.get_logger(__name__)
 
