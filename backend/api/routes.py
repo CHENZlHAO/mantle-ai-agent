@@ -320,7 +320,7 @@ class ConfigUpdateRequest(BaseModel):
     izumi_router: str = ""
 
 
-@router.post("/api/config")
+@router.post("/api/config", dependencies=[Depends(verify_api_key)])
 async def update_config(config: ConfigUpdateRequest) -> dict[str, Any]:
     """Update contract addresses and DEX router configs. Saves to .env."""
     import os
